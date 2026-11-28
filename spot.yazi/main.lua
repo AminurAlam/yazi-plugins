@@ -219,9 +219,7 @@ local format_size = function(size)
     unit_index = unit_index + 1
   end
 
-  local str = ('%.2f'):format(size)
-  str = str:gsub('(%d),?0*$', '%1')
-  return str .. ' ' .. units[unit_index]
+  return ('%.2f'):format(size):gsub('(%d),?0*$', '%1') .. ' ' .. units[unit_index]
 end
 
 ---@param job Job
