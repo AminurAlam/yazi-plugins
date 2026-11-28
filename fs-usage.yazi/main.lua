@@ -1,5 +1,21 @@
 ---@since 25.5.31
 
+---@type fun(opts: table)
+local set_config = ya.sync(function(st, opts)
+  st.opts = opts
+end)
+
+---@type fun(): table
+local get_config = ya.sync(function(st)
+  return st.opts
+    or {
+      top = true,
+      left_align = true,
+      order = 2000,
+      style = th.mgr.cwd,
+    }
+end)
+
 ---@type fun(remaining: number?, text: string?)
 local set_state = ya.sync(function(st, remaining, text)
   st.remaining = remaining
@@ -12,11 +28,18 @@ local set_state = ya.sync(function(st, remaining, text)
   end
 end)
 
----@type fun(): {remaining: number}
+---@type fun(): number
 local get_state = ya.sync(function(st)
-  return {
-    remaining = st.remaining,
-  }
+  return st.remaining
+end)
+
+local update = ya.sync(function()
+  ui.render()
+  if ui.render then
+    ui.render()
+  else
+    ya.render() ---@diagnostic disable-line: undefined-field
+  end
 end)
 
 --- merge configs overwriting `LEFT` with `RIGHT`
@@ -69,95 +92,53 @@ local format_size = function(size)
 end
 
 local function setup(st, opts)
-  opts = tbl_extend({
-    position = { parent = 'Header', align = 'LEFT', order = 2000 },
-    style = th.mgr.cwd,
-  }, opts)
+  set_config(tbl_extend(get_config(), opts))
+  opts = get_config()
 
-  -- Translate opts.position.parent option into a component reference
-  if opts.position.parent == 'Header' then
-    opts.position.parent = Header ---@diagnostic disable-line: undefined-global
-  elseif opts.position.parent == 'Status' then
-    opts.position.parent = Status ---@diagnostic disable-line: undefined-global
-  else
-    -- Just set it to nil, it's gonna cause errors anyway
-    opts.position.parent = nil
-  end
+  local HeaderStatus = opts.top == true and Header or Status ---@diagnostic disable-line: undefined-global
+  local LeftRight = opts.left_align == true and 'LEFT' or 'RIGHT'
 
-  -- Initial state
-  st.style = opts.style
-
-  -- Add the component to the parent
-  opts.position.parent:children_add(function(self) ---@diagnostic disable-line: undefined-field
-    -- No point showing anything if usage is nil
-    if not st.remaining then
-      return
+  HeaderStatus:children_add(function()
+    if st.remaining then
+      return ui.Line({ ui.Span(st.text):style(opts.style) })
     end
+  end, opts.order, HeaderStatus[LeftRight])
 
-    return ui.Line({ ui.Span(st.text):style(st.style) })
-  end, opts.position.order, opts.position.parent[opts.position.align])
-
-  ---Pass cwd to the plugin for df
-  local function callback()
+  local callback = function()
     ya.emit('plugin', {
       st._id,
       ya.quote(tostring(cx.active.current.cwd)),
     })
   end
 
-  -- Subscribe to events
   ps.sub('cd', callback)
   ps.sub('tab', callback)
   ps.sub('delete', callback)
-  ps.sub(
-    'theme',
-    ya.sync(function(st)
-      if ui.render then
-        ui.render()
-      else
-        ya.render() ---@diagnostic disable-line: undefined-field
-      end
-    end)
-  )
-  -- These are the only relevant events that actually work
-  -- Note: df might not immediately reflect usage changes
-  --  when deleting files
+  ps.sub('theme', update)
 end
 
--- Called from ya.emit in the callback
 local function entry(_, job)
-  local cwd = job.args[1]
-
-  local output = Command('df'):arg({ tostring(cwd) }):output()
+  local output = Command('df'):arg({ tostring(job.args[1]) }):output()
 
   if not output then
-    set_state(nil, nil)
-    return
+    return set_state(nil, nil)
   end
 
-  -- If df fails, hide the module
   if not output.status.success then
-    set_state(nil, nil)
-    return
+    return set_state(nil, nil)
   end
 
   local remaining = tonumber(output.stdout:match('\n%S+%s+%d+%s+%d+%s+(%d+)%s+[%d%-]+%%%s+.*\n'))
 
   if not remaining or type(remaining) ~= 'number' then
-    set_state(nil, nil)
+    return set_state(nil, nil)
+  end
+
+  if remaining == get_state() then
     return
   end
 
-  local st = get_state()
-
-  -- If nothing has changed, don't bother updating
-  if remaining == st.remaining then
-    return
-  end
-
-  local text = ' [' .. format_size(remaining) .. ']'
-
-  set_state(remaining, text)
+  set_state(remaining, (' [%s]'):format(format_size(remaining)))
 end
 
 return { setup = setup, entry = entry }
