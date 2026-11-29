@@ -3,7 +3,7 @@ local M = {}
 ---@param job Job
 function M:peek(job)
   local parent = tostring(job.file.url.parent.name)
-  if parent:match('%.wants$') then
+  if parent:find('%.wants$') then
     parent = tostring(job.file.url.parent.parent.name)
   end
   ya.dbg(parent)

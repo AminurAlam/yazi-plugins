@@ -132,7 +132,7 @@ function M:preload(job)
     return efb
   elseif type(efb) == 'string' then
     local file = tostring(efb)
-    if file:match('%.avif\n$') then
+    if file:find('%.avif\n$') then
       return Err('avif file format is not supported')
     end
     ya.dbg('  string', file)
